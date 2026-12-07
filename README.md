@@ -1,4 +1,4 @@
-# ModelGuard AI — Version 2
+# ModelGuard AI — Version 
 
 Independent educational prototype for dataset quality checks, classification evaluation, and transparent model-risk indicators.
 
