@@ -1,14 +1,14 @@
-# ModelGuard AI — Model Risk & Governance Assessment Platform
+# ModelGuard AI - Model Risk & Governance Assessment Platform
 
-An independent educational prototype for assessing dataset quality, evaluating classification models, detecting feature-level data drift, and generating transparent model-risk indicators.
+An independent educational prototype for assessing dataset quality, evaluating classification models, detecting feature-level data drift, generating SHAP-based explanations, and documenting model information through model cards.
 
 ## Project Overview
 
-ModelGuard AI demonstrates how technical model assessment can support model-risk governance through measurable data-quality checks, model-performance metrics, statistical drift analysis, and documented governance findings.
+ModelGuard AI demonstrates how technical model assessment can support model-risk governance through measurable data-quality checks, model-performance metrics, statistical drift analysis, explainability, and documented governance findings.
 
 ## Features
 
-### Version 2 — Model Assessment
+### Version 2 - Model Assessment
 
 - Dataset quality assessment and missing-value analysis
 - Classification model evaluation
@@ -21,11 +21,11 @@ ModelGuard AI demonstrates how technical model assessment can support model-risk
 - Severity-based governance findings
 - JSON and CSV assessment exports
 
-### Version 3 — Data Drift Detection
+### Version 3 - Data Drift Detection
 
 - Reference and current dataset comparison
 - Feature-level Population Stability Index (PSI)
-- Kolmogorov–Smirnov (KS) statistical test
+- Kolmogorov-Smirnov (KS) statistical test
 - KS p-value and statistical significance assessment
 - Missing-value percentage comparison
 - Missingness change detection
@@ -34,12 +34,35 @@ ModelGuard AI demonstrates how technical model assessment can support model-risk
 - Interactive drift visualization
 - JSON and CSV drift assessment exports
 
+### Version 4 - Model Governance and Explainability
+
+**Model Cards**
+- Structured model documentation
+- Model information and intended-use description
+- Prohibited-use documentation
+- Dataset information and performance metrics
+- Data-quality metrics and governance findings
+- Feature-importance documentation
+- Model limitations and review status
+- Model Card preview and JSON/Markdown exports
+- Human review status indicated as pending
+
+**SHAP Explainability**
+- Global feature importance using SHAP values
+- Local explanations for individual test records
+- Feature contribution analysis
+- Aggregation of transformed features into original feature names
+- Predicted probability and base-value comparison
+- Additivity verification against model output
+- Interactive test-record selection
+
 ## Technology Stack
 
 - **Language:** Python
 - **Data processing:** Pandas, NumPy
 - **Machine learning:** Scikit-learn
 - **Statistical analysis:** SciPy
+- **Explainability:** SHAP
 - **Dashboard:** Streamlit
 - **Visualization:** Plotly
 - **Testing:** Pytest
@@ -48,19 +71,23 @@ ModelGuard AI demonstrates how technical model assessment can support model-risk
 
 ```text
 modelguard_ai/
-│
-├── app.py
-├── risk_engine.py
-├── drift_engine.py
-├── requirements.txt
-├── README.md
-│
-├── data/
-│   └── sample_credit_risk.csv
-│
-└── tests/
-    ├── test_risk_engine.py
-    └── test_drift_engine.py
+|
+|-- app.py
+|-- risk_engine.py
+|-- drift_engine.py
+|-- model_card.py
+|-- explainability_engine.py
+|-- requirements.txt
+|-- README.md
+|
+|-- data/
+|   |-- sample_credit_risk.csv
+|
+|-- tests/
+    |-- test_risk_engine.py
+    |-- test_drift_engine.py
+    |-- test_model_card.py
+    |-- test_explainability_engine.py
 ```
 
 ## Installation and Setup
@@ -84,7 +111,7 @@ venv\Scripts\activate
 ### 3. Install dependencies
 
 ```powershell
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ### 4. Launch the application
@@ -101,15 +128,16 @@ Run the complete test suite:
 python -m pytest -v
 ```
 
-The current test suite contains nine tests covering model assessment, data quality, PSI calculation, distribution changes, missing-value drift, and constant-feature handling.
+The current test suite contains 27 tests covering model assessment, data quality, drift analysis, model card generation and validation, and SHAP explainability.
 
 ## Statistical Methods
 
 | Method | Purpose |
 |---|---|
 | Population Stability Index (PSI) | Measures changes in feature distributions |
-| Kolmogorov–Smirnov test | Compares reference and current continuous distributions |
+| Kolmogorov-Smirnov test | Compares reference and current continuous distributions |
 | Missingness analysis | Identifies changes in missing-value rates |
+| SHAP values | Explain feature contributions to model predictions |
 
 PSI severity thresholds and missingness thresholds are illustrative screening criteria. KS statistical significance is assessed separately using a configurable significance level.
 
@@ -119,13 +147,15 @@ ModelGuard AI is an independent educational prototype. It is not a formal audit 
 
 - Statistical thresholds are illustrative and may require domain-specific calibration.
 - Drift detection does not establish model performance degradation or causation.
-- The current implementation does not provide comprehensive fairness, privacy, cybersecurity, or explainability assessments.
+- SHAP explanations describe model contributions and do not establish causal relationships.
+- Model Cards are generated documentation and require human review.
+- The current implementation does not provide comprehensive fairness, privacy, or cybersecurity assessments.
 - The drift module focuses on feature-level distribution changes; it does not establish temporal model-performance drift.
 - Sample credit-risk data is synthetic and should not be interpreted as real customer information.
 
 ## Project Objective
 
-The objective is to demonstrate practical understanding of data quality, model evaluation, statistical monitoring, risk indicators, and technical documentation in the context of AI model governance.
+The objective is to demonstrate practical understanding of data quality, model evaluation, statistical monitoring, explainability, risk indicators, and technical documentation in the context of AI model governance.
 
 ---
 
