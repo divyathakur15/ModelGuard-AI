@@ -1,3 +1,4 @@
+from drift_engine import detect_feature_drift
 import json
 from datetime import datetime
 import pandas as pd
@@ -143,6 +144,332 @@ if result:
                        "modelguard_assessment.json", "application/json", use_container_width=True)
     st.download_button("Download findings (CSV)", pd.DataFrame(findings).to_csv(index=False),
                        "modelguard_findings.csv", "text/csv", use_container_width=True)
+
+
+
+# ============================================================
+# 8. DATA DRIFT DETECTION
+# ============================================================
+
+st.divider()
+st.subheader("8. Data Drift Detection")
+
+st.markdown(
+    """
+    Compare a reference dataset against a current dataset to identify
+    changes in numeric feature distributions.
+
+    **Reference:** Baseline or training-period data.
+
+    **Current:** New or production-period data.
+    """
+)
+
+left, right = st.columns(2)
+
+with left:
+    reference_upload = st.file_uploader(
+        "Upload reference dataset (CSV)",
+        type=["csv"],
+        key="drift_reference"
+    )
+
+with right:
+    current_upload = st.file_uploader(
+        "Upload current dataset (CSV)",
+        type=["csv"],
+        key="drift_current"
+    )
+
+if reference_upload is not None and current_upload is not None:
+
+    try:
+        reference_df = pd.read_csv(reference_upload)
+        current_df = pd.read_csv(current_upload)
+
+        if reference_df.empty or current_df.empty:
+            st.error("Both datasets must contain data.")
+
+        else:
+            common_columns = [
+                col for col in reference_df.columns
+                if col in current_df.columns
+                and pd.api.types.is_numeric_dtype(reference_df[col])
+                and pd.api.types.is_numeric_dtype(current_df[col])
+            ]
+
+            st.write(
+                f"Reference dataset: **{len(reference_df):,} rows**"
+            )
+
+            st.write(
+                f"Current dataset: **{len(current_df):,} rows**"
+            )
+
+            if not common_columns:
+                st.warning(
+                    "No common numeric features found. "
+                    "Check matching column names and numeric data types."
+                )
+
+            else:
+                default_drift_features = [
+                    col for col in common_columns
+                    if col != "default_flag"
+                ]
+
+                selected_drift_features = st.multiselect(
+                    "Select numeric features to compare",
+                    options=common_columns,
+                    default=default_drift_features,
+                    key="drift_features"
+                )
+
+                if st.button(
+                    "Run drift assessment",
+                    type="primary",
+                    use_container_width=True
+                ):
+
+                    if not selected_drift_features:
+                        st.error("Select at least one feature.")
+
+                    else:
+                        drift_results = detect_feature_drift(
+                            reference_df[selected_drift_features],
+                            current_df[selected_drift_features]
+                        )
+
+                        if drift_results.empty:
+                            st.warning(
+                                "Unable to calculate drift. "
+                                "Check that selected features contain "
+                                "enough valid numeric observations."
+                            )
+
+                        else:
+                            st.session_state["mg_drift_result"] = {
+                                "created_at": datetime.now().isoformat(
+                                    timespec="seconds"
+                                ),
+                                "reference_rows": len(reference_df),
+                                "current_rows": len(current_df),
+                                "features": selected_drift_features,
+                                "results": drift_results
+                            }
+
+    except Exception as e:
+        st.error(f"Drift assessment failed: {e}")
+
+
+# ============================================================
+# 9. DISPLAY DRIFT ASSESSMENT RESULTS
+# ============================================================
+
+drift_result = st.session_state.get("mg_drift_result")
+
+if drift_result:
+
+    drift_df = drift_result["results"]
+
+    st.divider()
+    st.subheader("9. Drift Assessment Results")
+
+    high_count = int((drift_df["severity"] == "High").sum())
+    medium_count = int((drift_df["severity"] == "Medium").sum())
+    low_count = int((drift_df["severity"] == "Low").sum())
+    detected_count = int(drift_df["drift_detected"].sum())
+
+    a, b, c, d = st.columns(4)
+
+    a.metric("Features assessed", len(drift_df))
+    b.metric("Drift detected", detected_count)
+    c.metric("High severity", high_count)
+    d.metric("Medium severity", medium_count)
+
+    st.caption(
+        f"Reference rows: {drift_result['reference_rows']:,} | "
+        f"Current rows: {drift_result['current_rows']:,}"
+    )
+
+    # Feature-level results
+    st.markdown("### Feature-level drift results")
+
+    display_df = drift_df.copy()
+
+    numeric_columns = [
+        "psi",
+        "ks_statistic",
+        "reference_missing_pct",
+        "current_missing_pct",
+        "missing_rate_change_pp"
+    ]
+
+    for column in numeric_columns:
+        display_df[column] = display_df[column].round(4)
+
+    display_df["p_value"] = display_df["p_value"].apply(
+        lambda x: f"{x:.4g}"
+    )
+
+    st.dataframe(
+        display_df,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    # PSI chart
+    st.markdown("### PSI comparison")
+
+    psi_chart = px.bar(
+        drift_df,
+        x="feature",
+        y="psi",
+        color="severity",
+        title="Population Stability Index by Feature",
+        labels={
+            "feature": "Feature",
+            "psi": "PSI",
+            "severity": "Severity"
+        }
+    )
+
+    psi_chart.add_hline(
+        y=0.10,
+        line_dash="dash",
+        annotation_text="Medium threshold (0.10)"
+    )
+
+    psi_chart.add_hline(
+        y=0.25,
+        line_dash="dash",
+        annotation_text="High threshold (0.25)"
+    )
+
+    st.plotly_chart(
+        psi_chart,
+        use_container_width=True
+    )
+
+    # Governance findings
+    st.markdown("### Governance findings")
+
+    findings = []
+
+    for _, row in drift_df.iterrows():
+
+        feature = row["feature"]
+        severity = row["severity"]
+
+        messages = []
+
+        if row["psi_severity"] in ["Medium", "High"]:
+            messages.append(
+                f"Distribution shift detected "
+                f"(PSI: {row['psi']:.4f}, "
+                f"severity: {row['psi_severity']})."
+            )
+
+        if row["missing_severity"] in ["Medium", "High"]:
+            messages.append(
+                f"Missing-value rate changed by "
+                f"{row['missing_rate_change_pp']:.2f} percentage points. "
+                f"Reference: {row['reference_missing_pct']:.2f}%, "
+                f"current: {row['current_missing_pct']:.2f}%."
+            )
+
+        if row["ks_significant"]:
+            messages.append(
+                f"KS test is statistically significant "
+                f"(p-value: {row['p_value']:.4g})."
+            )
+
+        if not messages:
+            messages.append(
+                "No material PSI or missingness shift was detected "
+                "under the configured screening thresholds."
+            )
+
+        detail = " ".join(messages)
+
+        if severity == "High":
+            st.error(f"**High – {feature}:** {detail}")
+
+        elif severity == "Medium":
+            st.warning(f"**Medium – {feature}:** {detail}")
+
+        else:
+            st.info(f"**Low – {feature}:** {detail}")
+
+        findings.append({
+            "feature": feature,
+            "severity": severity,
+            "psi": float(row["psi"]),
+            "psi_severity": row["psi_severity"],
+            "ks_statistic": float(row["ks_statistic"]),
+            "p_value": float(row["p_value"]),
+            "ks_significant": bool(row["ks_significant"]),
+            "reference_missing_pct": float(
+                row["reference_missing_pct"]
+            ),
+            "current_missing_pct": float(
+                row["current_missing_pct"]
+            ),
+            "missing_rate_change_pp": float(
+                row["missing_rate_change_pp"]
+            ),
+            "missing_severity": row["missing_severity"],
+            "drift_detected": bool(row["drift_detected"]),
+            "finding": detail
+        })
+
+    # Governance record - outside the findings loop
+    st.markdown("### Governance assessment record")
+
+    drift_record = {
+        "assessment_id": "MG-DRIFT-" + datetime.now().strftime(
+            "%Y%m%d-%H%M%S"
+        ),
+        "created_at": drift_result["created_at"],
+        "reference_rows": drift_result["reference_rows"],
+        "current_rows": drift_result["current_rows"],
+        "features_assessed": drift_result["features"],
+        "features_with_drift": detected_count,
+        "high_severity_features": high_count,
+        "medium_severity_features": medium_count,
+        "findings": findings,
+        "limitations": [
+            "Educational prototype only.",
+            "Drift does not establish model performance degradation.",
+            "PSI thresholds are illustrative and require validation.",
+            "KS test results depend on sample size and assumptions.",
+            "No causal analysis or automatic model retraining is performed."
+        ]
+    }
+
+    st.json(drift_record)
+
+    st.download_button(
+        "Download drift assessment (JSON)",
+        json.dumps(drift_record, indent=2, default=str),
+        "modelguard_drift_assessment.json",
+        "application/json",
+        use_container_width=True
+    )
+
+    st.download_button(
+        "Download drift findings (CSV)",
+        pd.DataFrame(findings).to_csv(index=False),
+        "modelguard_drift_findings.csv",
+        "text/csv",
+        use_container_width=True
+    )
+
+    st.caption(
+        "Drift indicators are statistical screening signals, "
+        "not proof of model failure or regulatory non-compliance."
+    )
+
 
 st.divider()
 st.caption("ModelGuard AI | Independent educational project. Not for high-impact decisions.")

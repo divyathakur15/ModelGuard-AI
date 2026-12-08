@@ -24,3 +24,7 @@ venv/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Generated drift testing datasets
+/reference_data.csv
+/current_data.csv
