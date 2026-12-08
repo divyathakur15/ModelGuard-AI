@@ -56,7 +56,10 @@ def assess_data_quality(df):
     }
 
 
-def evaluate_classifier(df, target, features, test_size=.25, random_state=42):
+def evaluate_classifier(
+    df, target, features, test_size=.25, random_state=42,
+    return_artifacts=False
+):
     work = df[features + [target]].dropna(subset=[target]).copy()
     y = work[target]
     if len(work) < 30 or y.nunique() < 2:
@@ -104,29 +107,55 @@ def evaluate_classifier(df, target, features, test_size=.25, random_state=42):
         pr = float(average_precision_score(ybin, probs))
         tn, fp, fn, tp = cm.ravel()
         fnr = float(fn/(fn+tp)) if fn+tp else 0.0
+
     try:
-        pi = permutation_importance(pipe, Xte, yte, n_repeats=5,
-                                    random_state=random_state, scoring="f1_weighted")
-        importance = [{"feature": str(f), "importance": float(v)}
-                      for f,v in zip(features, pi.importances_mean)]
+        pi = permutation_importance(
+            pipe, Xte, yte, n_repeats=5,
+            random_state=random_state,
+            scoring="f1_weighted"
+        )
+        importance = [
+            {"feature": str(f), "importance": float(v)}
+            for f, v in zip(features, pi.importances_mean)
+        ]
     except Exception:
         importance = []
-    return {
-        "model_name": "RandomForestClassifier", "rows_used": len(work),
-        "train_rows": len(Xtr), "test_rows": len(Xte),
+
+    metrics = {
+        "model_name": "RandomForestClassifier",
+        "rows_used": len(work),
+        "train_rows": len(Xtr),
+        "test_rows": len(Xte),
         "classes": [str(x) for x in labels],
-        "accuracy": float(accuracy_score(yte,pred)), "baseline_accuracy": baseline,
-        "balanced_accuracy": float(balanced_accuracy_score(yte,pred)),
-        "precision": float(precision_score(yte,pred,**kwargs)),
-        "recall": float(recall_score(yte,pred,**kwargs)),
-        "f1": float(f1_score(yte,pred,**kwargs)),
-        "roc_auc": roc, "pr_auc": pr, "false_negative_rate": fnr,
+        "accuracy": float(accuracy_score(yte, pred)),
+        "baseline_accuracy": baseline,
+        "balanced_accuracy": float(balanced_accuracy_score(yte, pred)),
+        "precision": float(precision_score(yte, pred, **kwargs)),
+        "recall": float(recall_score(yte, pred, **kwargs)),
+        "f1": float(f1_score(yte, pred, **kwargs)),
+        "roc_auc": roc,
+        "pr_auc": pr,
+        "false_negative_rate": fnr,
         "confusion_matrix": cm.tolist(),
         "confusion_matrix_labels": [str(x) for x in labels],
         "feature_importance": importance,
-        "class_distribution_pct": {str(k): round(float(v/len(y)*100),2)
-                                   for k,v in y.value_counts().items()}
+        "class_distribution_pct": {
+            str(k): round(float(v / len(y) * 100), 2)
+            for k, v in y.value_counts().items()
+        }
     }
+
+    if return_artifacts:
+        artifacts = {
+            "pipeline": pipe,
+            "X_test": Xte.copy(),
+            "y_test": yte.copy(),
+            "feature_names": features.copy(),
+            "class_labels": labels.copy()
+        }
+        return metrics, artifacts
+
+    return metrics
 
 
 def generate_findings(quality, model):

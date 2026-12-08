@@ -1,4 +1,10 @@
 from drift_engine import detect_feature_drift
+from model_card import (
+    generate_model_card,
+    validate_model_card,
+    model_card_to_markdown,
+)
+from explainability_engine import generate_shap_explanations
 import json
 from datetime import datetime
 import pandas as pd
@@ -70,7 +76,14 @@ if st.button("Run model and risk assessment", type="primary", use_container_widt
         st.error("Select at least one input feature.")
     else:
         try:
-            model = evaluate_classifier(df, target, features, float(test_size), int(seed))
+            model, shap_artifacts = evaluate_classifier(
+            df,
+            target,
+            features,
+            float(test_size),
+            int(seed),
+            return_artifacts=True
+        )
             findings = generate_findings(quality, model)
             assessment = build_model_assessment(quality, model, findings)
             st.session_state["mg_result"] = {
@@ -79,6 +92,9 @@ if st.button("Run model and risk assessment", type="primary", use_container_widt
                 "model": model, "findings": findings, "assessment": assessment,
                 "dataset_rows": len(df), "dataset_columns": len(df.columns)
             }
+            st.session_state.pop("mg_model_card", None)
+            st.session_state["mg_shap_artifacts"] = shap_artifacts
+            st.session_state["mg_shap_result"] = None
         except Exception as e:
             st.error(f"Assessment failed: {e}")
 
@@ -146,13 +162,318 @@ if result:
                        "modelguard_findings.csv", "text/csv", use_container_width=True)
 
 
+    # ============================================================
+    # 8. MODEL DOCUMENTATION — MODEL CARD
+    # ============================================================
+
+    st.divider()
+    st.subheader("8. Model Documentation — Model Card")
+
+    st.markdown(
+        """
+        Generate structured documentation using the actual model
+        assessment results. Review the intended and prohibited uses
+        before generating the Model Card.
+        """
+    )
+
+    with st.form("model_card_form"):
+        model_purpose = st.text_area(
+            "Model purpose",
+            value="Educational credit-risk classification",
+        )
+
+        intended_users = st.text_input(
+            "Intended users",
+            value="Model developers, data scientists and risk reviewers",
+        )
+
+        intended_use = st.text_area(
+            "Intended use",
+            value="Educational evaluation of credit-risk classification "
+                  "and model performance.",
+        )
+
+        prohibited_use = st.text_area(
+            "Prohibited use",
+            value="Automated real-world lending decisions or decisions "
+                  "without appropriate human review.",
+        )
+
+        owner = st.text_input(
+            "Model owner",
+            value="Not specified",
+        )
+
+        generate_card = st.form_submit_button(
+            "Generate Model Card",
+            type="primary",
+        )
+
+    if generate_card:
+        try:
+            card = generate_model_card(
+                result=result,
+                model_purpose=model_purpose,
+                intended_users=intended_users,
+                intended_use=intended_use,
+                prohibited_use=prohibited_use,
+                owner=owner,
+            )
+
+            if validate_model_card(card):
+                st.session_state["mg_model_card"] = card
+                st.success("Model Card generated successfully.")
+            else:
+                st.error("Model Card validation failed.")
+
+        except (ValueError, TypeError) as e:
+            st.error(f"Model Card generation failed: {e}")
+
+    card = st.session_state.get("mg_model_card")
+
+    if card:
+        st.markdown("### Model Card Preview")
+
+        st.markdown("#### Model Information")
+        st.json(card["model_information"])
+
+        st.markdown("#### Intended Use")
+        st.json(card["intended_use"])
+
+        st.markdown("#### Dataset Information")
+        st.json(card["dataset_information"])
+
+        st.markdown("#### Performance Metrics")
+        st.json(card["performance_metrics"])
+
+        st.markdown("#### Data Quality")
+        st.json(card["data_quality"])
+
+        st.markdown("#### Governance Assessment")
+        st.json(card["governance_assessment"])
+
+        st.markdown("#### Limitations")
+        for limitation in card["limitations"]:
+            st.markdown(f"- {limitation}")
+
+        st.info(f"Review status: {card['review_status']}")
+
+        st.download_button(
+            "Download Model Card (JSON)",
+            data=json.dumps(card, indent=2, default=str),
+            file_name="modelguard_model_card.json",
+            mime="application/json",
+            use_container_width=True,
+        )
+
+        st.download_button(
+            "Download Model Card (Markdown)",
+            data=model_card_to_markdown(card),
+            file_name="modelguard_model_card.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+
+
+    # ============================================================
+    # 9. MODEL EXPLAINABILITY — SHAP
+    # ============================================================
+
+    st.divider()
+    st.subheader("9. Model Explainability — SHAP")
+
+    st.markdown(
+        """
+        Understand which features influence model predictions globally
+        and how individual features contribute to a selected prediction.
+        """
+    )
+
+
+    shap_artifacts = st.session_state.get("mg_shap_artifacts")
+
+    if shap_artifacts is None:
+        st.info("Run a new model assessment to generate SHAP explanations.")
+
+    else:
+        if st.button(
+            "Generate SHAP explanations",
+            type="primary",
+            key="generate_shap"
+        ):
+            try:
+                st.session_state["mg_shap_result"] = (
+                    generate_shap_explanations(
+                        shap_artifacts,
+                        max_samples=100,
+                        record_index=0
+                    )
+                )
+                st.success("SHAP explanations generated successfully.")
+
+            except Exception as e:
+                st.session_state["mg_shap_result"] = None
+                st.error(f"SHAP explanation failed: {e}")
+
+        shap_result = st.session_state.get("mg_shap_result")
+
+        if shap_result:
+
+            st.markdown("### Global feature importance")
+
+            st.caption(
+                "Mean absolute SHAP values across the explained test records. "
+                "Higher values indicate greater average influence on the "
+                "selected class output."
+            )
+
+            global_df = pd.DataFrame(
+                shap_result["global_importance"]
+            ).sort_values("mean_absolute_shap")
+
+            global_chart = px.bar(
+                global_df,
+                x="mean_absolute_shap",
+                y="feature",
+                orientation="h",
+                title="Global SHAP Feature Importance",
+                labels={
+                    "mean_absolute_shap": "Mean absolute SHAP value",
+                    "feature": "Input feature"
+                }
+            )
+
+            st.plotly_chart(
+                global_chart,
+                use_container_width=True
+            )
+
+            st.markdown("### Individual prediction explanation")
+
+            total_records = shap_result["samples_explained"]
+
+            selected_record = st.selectbox(
+                "Select a test record to explain",
+                options=list(range(total_records)),
+                index=shap_result["selected_record_index"],
+                format_func=lambda index: f"Record {index + 1}",
+                key="shap_record_selector"
+            )
+
+            # Recalculate the explanation only when the selected record changes.
+            if selected_record != shap_result["selected_record_index"]:
+                try:
+                    updated_result = generate_shap_explanations(
+                        shap_artifacts,
+                        max_samples=total_records,
+                        record_index=selected_record
+                    )
+
+                    st.session_state["mg_shap_result"] = updated_result
+                    shap_result = updated_result
+
+                except Exception as e:
+                    st.error(f"Unable to explain selected record: {e}")
+
+            st.caption(
+                f"Explained class: {shap_result['explained_class']} | "
+                f"Selected record: "
+                f"{shap_result['selected_record_index'] + 1} | "
+                f"Records analysed: {total_records}"
+            )
+
+            local_df = pd.DataFrame(
+                shap_result["local_explanation"]
+            )
+
+            local_df["direction"] = local_df["shap_value"].apply(
+                lambda value: (
+                    "Pushes towards selected class"
+                    if value > 0
+                    else "Pushes away from selected class"
+                    if value < 0
+                    else "No contribution"
+                )
+            )
+
+            local_chart = px.bar(
+                local_df.sort_values("shap_value"),
+                x="shap_value",
+                y="feature",
+                orientation="h",
+                color="direction",
+                title="Feature contributions for selected prediction",
+                labels={
+                    "shap_value": "SHAP contribution",
+                    "feature": "Input feature",
+                    "direction": "Contribution direction"
+                }
+            )
+
+            st.plotly_chart(
+                local_chart,
+                use_container_width=True
+            )
+
+            st.markdown("### Prediction and additivity verification")
+
+            a, b, c = st.columns(3)
+
+            a.metric(
+                "Predicted probability",
+                f"{shap_result['predicted_probability']:.4f}"
+            )
+
+            b.metric(
+                "SHAP base value",
+                f"{shap_result['base_value']:.4f}"
+            )
+
+            c.metric(
+                "Reconstructed output",
+                f"{shap_result['reconstructed_output']:.4f}"
+            )
+
+            if shap_result["additivity_verified"]:
+                st.success(
+                    "SHAP additivity verified: the base value plus "
+                    "feature contributions reconstructs the model output."
+                )
+            else:
+                st.warning(
+                    "SHAP additivity verification failed. "
+                    "Review the explanation before relying on it."
+                )
+
+            st.caption(
+                f"Absolute additivity error: "
+                f"{shap_result['additivity_error']:.12g}"
+            )
+
+            st.markdown("### Individual feature contributions")
+
+            st.dataframe(
+                local_df.drop(columns=["direction"]),
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.info(
+                "SHAP values explain the behaviour of the fitted model. "
+                "They do not establish causation, fairness, or suitability "
+                "for real-world lending decisions. "
+                "The explanation represents the selected record "
+                "from the sampled test dataset."
+            )
+
 
 # ============================================================
-# 8. DATA DRIFT DETECTION
+# 10. DATA DRIFT DETECTION
 # ============================================================
 
 st.divider()
-st.subheader("8. Data Drift Detection")
+st.subheader("10. Data Drift Detection")
 
 st.markdown(
     """
@@ -263,7 +584,7 @@ if reference_upload is not None and current_upload is not None:
 
 
 # ============================================================
-# 9. DISPLAY DRIFT ASSESSMENT RESULTS
+# 10. DISPLAY DRIFT ASSESSMENT RESULTS
 # ============================================================
 
 drift_result = st.session_state.get("mg_drift_result")
@@ -273,7 +594,7 @@ if drift_result:
     drift_df = drift_result["results"]
 
     st.divider()
-    st.subheader("9. Drift Assessment Results")
+    st.subheader("10. Drift Assessment Results")
 
     high_count = int((drift_df["severity"] == "High").sum())
     medium_count = int((drift_df["severity"] == "Medium").sum())
